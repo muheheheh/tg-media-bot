@@ -13,6 +13,7 @@ import (
 	"github.com/gotd/td/tg"
 
 	"github.com/muheheheh/tg-media-bot/internal/extractor"
+	"github.com/muheheheh/tg-media-bot/internal/i18n"
 	"github.com/muheheheh/tg-media-bot/internal/media"
 )
 
@@ -71,10 +72,11 @@ func (b *Bot) handleExtractMessage(ectx *ext.Context, update *ext.Update, extImp
 	}
 	chatID := user.ID
 	replyToID := update.EffectiveMessage.ID
+	lang := b.resolveUserLang(user.ID, user.LangCode)
 
 	release, err := b.limiter.Acquire(chatID)
 	if err != nil {
-		b.sendText(ectx, chatID, replyToID, FormatFriendlyError(err))
+		b.sendText(ectx, chatID, replyToID, FormatFriendlyError(lang, err))
 		return
 	}
 
@@ -112,11 +114,11 @@ func (b *Bot) handleExtractMessage(ectx *ext.Context, update *ext.Update, extImp
 		if displayName == "" {
 			displayName = extImpl.Name()
 		}
-		progress.Force(taskCtx, fmt.Sprintf("⏳ Parsing %s link...", displayName))
+		progress.Force(taskCtx, i18n.T(lang, i18n.KeyProgressParsing, displayName))
 
-		if err := b.processExtractedPost(taskCtx, ectx, chatID, replyToID, extImpl, text, progress); err != nil {
+		if err := b.processExtractedPost(taskCtx, ectx, chatID, replyToID, lang, extImpl, text, progress); err != nil {
 			b.logger.Warn("platform extraction failed", "platform", extImpl.Name(), "user_id", chatID, "err", err)
-			progress.Force(taskCtx, "❌ "+FormatFriendlyError(err))
+			progress.Force(taskCtx, "❌ "+FormatFriendlyError(lang, err))
 			return
 		}
 
@@ -131,6 +133,7 @@ func (b *Bot) processExtractedPost(
 	ectx *ext.Context,
 	chatID int64,
 	replyToID int,
+	lang string,
 	extImpl extractor.Extractor,
 	input string,
 	progress *ProgressTracker,
@@ -143,7 +146,7 @@ func (b *Bot) processExtractedPost(
 	cacheKey := ref.CacheKey()
 	if cacheKey != "" {
 		if cached, ok := b.cache.Get(cacheKey); ok && len(cached.Items) > 0 {
-			if err := b.sendCachedPost(taskCtx, ectx, chatID, replyToID, cached); err == nil {
+			if err := b.sendCachedPost(taskCtx, ectx, chatID, replyToID, lang, cached); err == nil {
 				return nil
 			} else {
 				b.logger.Info("cached media resend failed, invalidating cache", "key", cacheKey, "err", err)
@@ -184,7 +187,7 @@ func (b *Bot) processExtractedPost(
 	failedCount := 0
 
 	for idx, item := range post.Items {
-		progress.Update(taskCtx, fmt.Sprintf("⬇️ Downloading media (%d/%d)...", idx+1, total))
+		progress.Update(taskCtx, i18n.T(lang, i18n.KeyProgressDownloading, idx+1, total))
 
 		baseName := fmt.Sprintf("item_%02d", idx+1)
 		headers := post.ItemHeaders(item)
@@ -198,7 +201,7 @@ func (b *Bot) processExtractedPost(
 			continue
 		}
 
-		progress.Update(taskCtx, fmt.Sprintf("⬆️ Uploading media (%d/%d)...", idx+1, total))
+		progress.Update(taskCtx, i18n.T(lang, i18n.KeyProgressUploading, idx+1, total))
 
 		albumItem, cachedRef, upErr := b.uploadExtractedItem(taskCtx, ectx, peer, up, item, headers, localPath, mimeType, taskDir, baseName)
 		if upErr != nil {
@@ -215,10 +218,10 @@ func (b *Bot) processExtractedPost(
 	}
 
 	sentCount := len(albumItems)
-	caption := BuildPostCaption(post.Author, post.Desc, post.CanonicalURL, sentCount, total, failedCount)
-	markup := buildPostKeyboard(post.Platform, post.PostID, post.CanonicalURL, post.Audio != nil)
+	caption := BuildPostCaption(lang, post.Author, post.Desc, post.CanonicalURL, sentCount, total, failedCount)
+	markup := buildPostKeyboard(lang, post.Platform, post.PostID, post.CanonicalURL, post.Audio != nil)
 
-	if err := b.sendExtractedMediaAndButtons(taskCtx, ectx, chatID, replyToID, albumItems, caption, markup); err != nil {
+	if err := b.sendExtractedMediaAndButtons(taskCtx, ectx, chatID, replyToID, lang, albumItems, caption, markup); err != nil {
 		return err
 	}
 
@@ -234,6 +237,8 @@ func (b *Bot) processExtractedPost(
 		b.cache.Set(CacheKey(post.Platform, post.PostID), &CachedPost{
 			Platform:     post.Platform,
 			PostID:       post.PostID,
+			Author:       post.Author,
+			Desc:         post.Desc,
 			Caption:      caption,
 			CanonicalURL: post.CanonicalURL,
 			Audio:        cachedAudio,
@@ -349,7 +354,7 @@ func (b *Bot) uploadExtractedItem(
 	return AlbumItem{Kind: AlbumKindPhotoVideo, Media: im}, ref, nil
 }
 
-func (b *Bot) sendCachedPost(ctx context.Context, ectx *ext.Context, chatID int64, replyToID int, cached *CachedPost) error {
+func (b *Bot) sendCachedPost(ctx context.Context, ectx *ext.Context, chatID int64, replyToID int, lang string, cached *CachedPost) error {
 	items := make([]AlbumItem, 0, len(cached.Items))
 	for _, ref := range cached.Items {
 		im := cachedRefToInputMedia(ref)
@@ -365,8 +370,12 @@ func (b *Bot) sendCachedPost(ctx context.Context, ectx *ext.Context, chatID int6
 	if len(items) == 0 {
 		return extractor.ErrEmptyMedia
 	}
-	markup := buildPostKeyboard(cached.Platform, cached.PostID, cached.CanonicalURL, cached.Audio != nil)
-	return b.sendExtractedMediaAndButtons(ctx, ectx, chatID, replyToID, items, cached.Caption, markup)
+	caption := cached.Caption
+	if cached.Author != "" || cached.Desc != "" || cached.CanonicalURL != "" {
+		caption = BuildPostCaption(lang, cached.Author, cached.Desc, cached.CanonicalURL, len(items), len(items), 0)
+	}
+	markup := buildPostKeyboard(lang, cached.Platform, cached.PostID, cached.CanonicalURL, cached.Audio != nil)
+	return b.sendExtractedMediaAndButtons(ctx, ectx, chatID, replyToID, lang, items, caption, markup)
 }
 
 func (b *Bot) sendExtractedMediaAndButtons(
@@ -374,6 +383,7 @@ func (b *Bot) sendExtractedMediaAndButtons(
 	ectx *ext.Context,
 	chatID int64,
 	replyToID int,
+	lang string,
 	items []AlbumItem,
 	caption string,
 	markup tg.ReplyMarkupClass,
@@ -392,7 +402,7 @@ func (b *Bot) sendExtractedMediaAndButtons(
 	// so send a compact action bar below multi-item posts when buttons are present.
 	if markup != nil {
 		_, _ = ectx.SendMessage(chatID, &tg.MessagesSendMessageRequest{
-			Message:     "Actions:",
+			Message:     i18n.T(lang, i18n.KeyActionsLabel),
 			NoWebpage:   true,
 			ReplyMarkup: markup,
 		})
@@ -400,17 +410,17 @@ func (b *Bot) sendExtractedMediaAndButtons(
 	return nil
 }
 
-func buildPostKeyboard(platform, postID, canonicalURL string, hasAudio bool) tg.ReplyMarkupClass {
+func buildPostKeyboard(lang, platform, postID, canonicalURL string, hasAudio bool) tg.ReplyMarkupClass {
 	var buttons []tg.KeyboardButtonClass
 	if hasAudio && platform != "" && postID != "" {
 		buttons = append(buttons, &tg.KeyboardButtonCallback{
-			Text: "🎵 Extract Audio",
+			Text: i18n.T(lang, i18n.KeyBtnExtractAudio),
 			Data: []byte(buildAudioCallbackData(platform, postID)),
 		})
 	}
 	if canonicalURL != "" {
 		buttons = append(buttons, &tg.KeyboardButtonURL{
-			Text: "🔗 Source",
+			Text: i18n.T(lang, i18n.KeyBtnSource),
 			URL:  canonicalURL,
 		})
 	}
@@ -435,11 +445,12 @@ func (b *Bot) handleAudioCallback(ectx *ext.Context, update *ext.Update) error {
 	}
 
 	userID := cbq.UserID
+	lang := b.userLangFromUpdate(update)
 
-	if !b.cfg.IsUserAllowed(userID) {
+	if !b.isUserAllowed(userID) {
 		_, _ = ectx.AnswerCallback(&tg.MessagesSetBotCallbackAnswerRequest{
 			QueryID: cbq.QueryID,
-			Message: "You do not have permission to use this bot.",
+			Message: i18n.T(lang, i18n.KeyPermissionDenied),
 			Alert:   true,
 		})
 		return dispatcher.EndGroups
@@ -449,7 +460,7 @@ func (b *Bot) handleAudioCallback(ectx *ext.Context, update *ext.Update) error {
 	if err != nil {
 		_, _ = ectx.AnswerCallback(&tg.MessagesSetBotCallbackAnswerRequest{
 			QueryID: cbq.QueryID,
-			Message: FormatFriendlyError(err),
+			Message: FormatFriendlyError(lang, err),
 			Alert:   true,
 		})
 		return dispatcher.EndGroups
@@ -457,7 +468,7 @@ func (b *Bot) handleAudioCallback(ectx *ext.Context, update *ext.Update) error {
 
 	_, _ = ectx.AnswerCallback(&tg.MessagesSetBotCallbackAnswerRequest{
 		QueryID: cbq.QueryID,
-		Message: "Extracting audio...",
+		Message: i18n.T(lang, i18n.KeyAudioExtracting),
 	})
 
 	go func() {
@@ -468,7 +479,7 @@ func (b *Bot) handleAudioCallback(ectx *ext.Context, update *ext.Update) error {
 
 		if err := b.sendPostAudio(taskCtx, ectx, userID, platform, postID); err != nil {
 			b.logger.Warn("audio extraction failed", "platform", platform, "user_id", userID, "post_id", postID, "err", err)
-			b.sendText(ectx, userID, 0, "❌ "+FormatFriendlyError(err))
+			b.sendText(ectx, userID, 0, "❌ "+FormatFriendlyError(lang, err))
 		}
 	}()
 

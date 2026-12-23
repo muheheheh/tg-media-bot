@@ -3,6 +3,7 @@ package extractor
 import (
 	"context"
 	"errors"
+	"fmt"
 	"maps"
 	"strings"
 )
@@ -18,14 +19,22 @@ var (
 	ErrParseFailed = errors.New("failed to parse post")
 )
 
-// UnsupportedLinkError wraps ErrUnsupportedLink with a user-facing reason.
+// UnsupportedLinkError wraps ErrUnsupportedLink with structured platform and kind metadata.
 type UnsupportedLinkError struct {
 	Platform string
 	Kind     string
-	Reason   string
 }
 
-func (e *UnsupportedLinkError) Error() string { return e.Reason }
+func (e *UnsupportedLinkError) Error() string {
+	if e.Platform != "" && e.Kind != "" {
+		return fmt.Sprintf("unsupported %s %s link", e.Platform, e.Kind)
+	}
+	if e.Kind != "" {
+		return fmt.Sprintf("unsupported %s link", e.Kind)
+	}
+	return ErrUnsupportedLink.Error()
+}
+
 func (e *UnsupportedLinkError) Unwrap() error { return ErrUnsupportedLink }
 
 // MediaType distinguishes photos and videos inside a Post.

@@ -18,7 +18,10 @@ A lightweight, pure-Go Telegram media bot with zero external runtime dependencie
   - Built-in in-memory LRU + TTL media cache (`<platform>:<postID>`, 200 entries / 6 hours) and inline audio extraction and source link buttons.
 - **Lightweight, Resilient & Self-Contained**
   - Single static `CGO_ENABLED=0` binary—no `ffmpeg`, `yt-dlp`, Chromium, Python, Node.js, or external database required.
-  - Global concurrency pool (default 3), per-user single-task + 5s cooldown rate limiting, 500 MB per-file download cap, and 5-minute task timeout.
+  - Pure-Go SQLite runtime state (`data/state.db`, WAL mode) persisting access mode, whitelist, concurrency limit, cooldown, and per-user language preferences across restarts.
+  - Global concurrency pool (default 3), per-user single-task + 5s cooldown rate limiting (hot-reloadable via `/admin`), 500 MB per-file download cap, and 5-minute task timeout.
+  - Per-user localization (`en` / `zh-TW`) via `/lang`, with automatic fallback to the user's Telegram language setting.
+  - Admin inline control panel (`/admin`) for `ADMIN_USERS` to toggle Open/Whitelist mode, adjust concurrency (`1..20`) and cooldown (`0..60s`), and manage whitelist users (`/admin allow <user_id>` / `/admin deny <user_id>`).
 
 ## Quick Start
 
@@ -38,7 +41,9 @@ All settings can also be overridden via environment variables:
 | `APP_HASH` | Telegram API Hash | Required |
 | `BOT_TOKEN` | Telegram Bot Token | Required |
 | `SESSION_PATH` | Session storage file path | `data/session.db` |
-| `ALLOWED_USERS` | Comma-separated Telegram user IDs (empty = open to all) | Empty (open) |
+| `STATE_PATH` | SQLite runtime state database path | `data/state.db` |
+| `ALLOWED_USERS` | Comma-separated initial whitelist user IDs (empty = open to all) | Empty (open) |
+| `ADMIN_USERS` | Comma-separated Telegram admin user IDs for `/admin` | Empty |
 | `PROXY` / `PROXY_URL` | Optional proxy (`socks5://...` or `http://...`) | Empty |
 | `LOG_LEVEL` | Log level (`debug` / `info` / `warn` / `error`) | `info` |
 | `TEMP_DIR` | Temporary download directory (cleaned on start/exit) | `data/tmp` |
@@ -62,16 +67,25 @@ docker compose up -d --build
 
 For Linux systemd deployment, see [deploy/tg-media-bot.service](deploy/tg-media-bot.service).
 
+## Commands
+
+- `/start` — Introduction and quick examples
+- `/help` — Supported formats, limits, and usage notes
+- `/lang` — Switch display language (`en` / `zh-TW`)
+- `/admin` — Admin-only status & control panel (`ADMIN_USERS`; not listed in the public command menu), plus `/admin allow <user_id>` and `/admin deny <user_id>`
+
 ## Project Layout
 
 ```text
-cmd/tg-media-bot/main.go            # Entry point & wiring (config, extractor.Registry, bot)
+cmd/tg-media-bot/main.go            # Entry point & wiring (config, store, extractor.Registry, bot)
 internal/
 ├── config/                         # TOML + env configuration (platform- and Telegram-agnostic)
+├── store/                          # Pure-Go SQLite persistence for runtime settings & user languages
+├── i18n/                           # Zero-dependency per-user localization (en, zh-TW)
 ├── media/                          # Generic media downloader & image/thumbnail processing
 ├── extractor/                      # Multi-platform extraction interface, Registry & unified models
 │   └── douyin/                     # Cookie-free Douyin extractor (zero Telegram/cache coupling)
-└── bot/                            # Telegram adapter (routing, TG relay, generic extractor handler, cache, limits, progress)
+└── bot/                            # Telegram adapter (routing, TG relay, extractor handler, admin/lang panels, cache, limits, progress)
 ```
 
 ## Extending with New Platforms (e.g. Instagram)

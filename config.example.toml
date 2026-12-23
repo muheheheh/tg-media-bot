@@ -1,6 +1,6 @@
 # tg-media-bot configuration example
 # Copy to config.toml and fill in your Telegram credentials.
-# Environment variables override values in this file.
+# config.toml is optional: environment variables can be used alone or to override values here.
 
 [telegram]
 app_id = 123456
@@ -12,6 +12,8 @@ session_path = "data/session.db"
 # Leave empty for open mode (all Telegram users can use the bot).
 # In open mode, private channel links (t.me/c/...) require membership verification.
 allowed_users = []
+# Telegram user IDs granted access to /admin controls (always allowed regardless of access mode).
+admin_users = []
 
 [proxy]
 # Optional proxy URL, e.g. "socks5://127.0.0.1:1080" or "http://127.0.0.1:7890"
@@ -20,6 +22,9 @@ url = ""
 [runtime]
 log_level = "info"
 temp_dir = "data/tmp"
+# SQLite path for persisted runtime settings and per-user language preferences.
+# Defaults to state.db next to session_path (e.g. data/state.db).
+state_path = "data/state.db"
 max_concurrent = 3
 user_cooldown_sec = 5
 task_timeout_sec = 300

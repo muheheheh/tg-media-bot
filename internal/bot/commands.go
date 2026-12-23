@@ -6,63 +6,26 @@ import (
 	"github.com/celestix/gotgproto/dispatcher"
 	"github.com/celestix/gotgproto/ext"
 	"github.com/gotd/td/tg"
+
+	"github.com/muheheheh/tg-media-bot/internal/i18n"
 )
 
-const startMessageText = `Hi! I am a media relay and extraction bot focused on two features:
-
-1. Telegram Message Relay
-Send a Telegram message link or forward photos, videos, files, or albums to receive them as forwardable messages.
-
-2. Cookie-Free Douyin Extraction
-Paste a Douyin share text or link to extract watermark-free videos, image albums, Live Photos, and background audio.
-
-Examples:
-• https://t.me/telegram/1
-• https://www.douyin.com/video/7372484719365098803
-
-Send /help for supported formats and limits.`
-
-const helpMessageText = `Supported Formats & Usage
-
-1. Telegram Message Relay
-• Public channel/group: https://t.me/<username>/<msg_id>
-• Public topic group: https://t.me/<username>/<topic_id>/<msg_id>
-• Private channel/group: https://t.me/c/<channel_id>/<msg_id>
-• Single item from an album: append ?single to the link
-• Forward or send photos, videos, documents, or albums directly in private chat (albums are grouped in original order)
-Note: In open-access mode, private channel links require you to be a current member of that channel.
-
-2. Cookie-Free Douyin Extraction
-• Supports share texts, v.douyin.com short links, douyin.com/video|note|slides, iesdouyin.com/share, and modal_id links
-• Supports watermark-free videos, image albums, Live Photos, and the "🎵 Extract Audio" button
-• User profiles, collections, and live streams are not supported
-
-3. Limits
-• Private chats only
-• 1 active task per user with a 5-second cooldown
-• Max 500 MB per file, 5-minute timeout per task`
-
-const fallbackGuideText = `No Telegram link, Douyin link, or media detected.
-
-You can send:
-• A Telegram message link (e.g. https://t.me/telegram/1)
-• A Douyin share text or post link (e.g. https://v.douyin.com/...)
-• Photos, videos, files, or albums
-
-Send /help for full usage details.`
+const langCallbackPrefix = "lang:"
 
 func (b *Bot) handleStart(ectx *ext.Context, update *ext.Update) error {
 	if !isPrivateUserMessage(update) {
 		return dispatcher.EndGroups
 	}
 	user := update.EffectiveUser()
-	if user == nil || !b.cfg.IsUserAllowed(user.ID) {
-		if user != nil {
-			b.sendText(ectx, user.ID, update.EffectiveMessage.ID, "You do not have permission to use this bot.")
-		}
+	if user == nil {
 		return dispatcher.EndGroups
 	}
-	b.sendText(ectx, user.ID, update.EffectiveMessage.ID, startMessageText)
+	lang := b.resolveUserLang(user.ID, user.LangCode)
+	if !b.isUserAllowed(user.ID) {
+		b.sendText(ectx, user.ID, update.EffectiveMessage.ID, i18n.T(lang, i18n.KeyPermissionDenied))
+		return dispatcher.EndGroups
+	}
+	b.sendText(ectx, user.ID, update.EffectiveMessage.ID, i18n.T(lang, i18n.KeyStart))
 	return dispatcher.EndGroups
 }
 
@@ -71,14 +34,124 @@ func (b *Bot) handleHelp(ectx *ext.Context, update *ext.Update) error {
 		return dispatcher.EndGroups
 	}
 	user := update.EffectiveUser()
-	if user == nil || !b.cfg.IsUserAllowed(user.ID) {
-		if user != nil {
-			b.sendText(ectx, user.ID, update.EffectiveMessage.ID, "You do not have permission to use this bot.")
-		}
+	if user == nil {
 		return dispatcher.EndGroups
 	}
-	b.sendText(ectx, user.ID, update.EffectiveMessage.ID, helpMessageText)
+	lang := b.resolveUserLang(user.ID, user.LangCode)
+	if !b.isUserAllowed(user.ID) {
+		b.sendText(ectx, user.ID, update.EffectiveMessage.ID, i18n.T(lang, i18n.KeyPermissionDenied))
+		return dispatcher.EndGroups
+	}
+	b.sendText(ectx, user.ID, update.EffectiveMessage.ID, i18n.T(lang, i18n.KeyHelp))
 	return dispatcher.EndGroups
+}
+
+func (b *Bot) handleLang(ectx *ext.Context, update *ext.Update) error {
+	if !isPrivateUserMessage(update) {
+		return dispatcher.EndGroups
+	}
+	user := update.EffectiveUser()
+	if user == nil {
+		return dispatcher.EndGroups
+	}
+	lang := b.resolveUserLang(user.ID, user.LangCode)
+	if !b.isUserAllowed(user.ID) {
+		b.sendText(ectx, user.ID, update.EffectiveMessage.ID, i18n.T(lang, i18n.KeyPermissionDenied))
+		return dispatcher.EndGroups
+	}
+
+	req := &tg.MessagesSendMessageRequest{
+		Message:     i18n.T(lang, i18n.KeyLangPrompt, displayLangName(lang)),
+		NoWebpage:   true,
+		ReplyMarkup: buildLangKeyboard(),
+		ReplyTo:     &tg.InputReplyToMessage{ReplyToMsgID: update.EffectiveMessage.ID},
+	}
+	if _, err := ectx.SendMessage(user.ID, req); err != nil {
+		b.logger.Warn("send lang panel failed", "user_id", user.ID, "err", err)
+	}
+	return dispatcher.EndGroups
+}
+
+func (b *Bot) handleLangCallback(ectx *ext.Context, update *ext.Update) error {
+	cbq := update.CallbackQuery
+	if cbq == nil {
+		return dispatcher.ContinueGroups
+	}
+	data := string(cbq.Data)
+	if !strings.HasPrefix(data, langCallbackPrefix) {
+		return dispatcher.ContinueGroups
+	}
+
+	userID := cbq.UserID
+	curLang := b.userLangFromUpdate(update)
+	if !b.isUserAllowed(userID) {
+		_, _ = ectx.AnswerCallback(&tg.MessagesSetBotCallbackAnswerRequest{
+			QueryID: cbq.QueryID,
+			Message: i18n.T(curLang, i18n.KeyPermissionDenied),
+			Alert:   true,
+		})
+		return dispatcher.EndGroups
+	}
+
+	targetLang := strings.TrimPrefix(data, langCallbackPrefix)
+	if !i18n.IsSupported(targetLang) {
+		return dispatcher.EndGroups
+	}
+
+	if b.store != nil {
+		if err := b.store.SetUserLang(userID, targetLang); err != nil {
+			b.logger.Warn("save user lang failed", "user_id", userID, "lang", targetLang, "err", err)
+			_, _ = ectx.AnswerCallback(&tg.MessagesSetBotCallbackAnswerRequest{
+				QueryID: cbq.QueryID,
+				Message: i18n.T(curLang, i18n.KeyErrGeneric),
+				Alert:   true,
+			})
+			return dispatcher.EndGroups
+		}
+	}
+
+	confirmText := i18n.T(targetLang, i18n.KeyLangUpdated, displayLangName(targetLang))
+	editReq := &tg.MessagesEditMessageRequest{
+		ID:        cbq.MsgID,
+		NoWebpage: true,
+	}
+	editReq.SetMessage(confirmText)
+	editReq.SetReplyMarkup(buildLangKeyboard())
+	if _, err := ectx.EditMessage(userID, editReq); err != nil && !isMessageNotModifiedError(err) {
+		b.logger.Warn("edit lang message failed", "user_id", userID, "err", err)
+	}
+
+	_, _ = ectx.AnswerCallback(&tg.MessagesSetBotCallbackAnswerRequest{
+		QueryID: cbq.QueryID,
+		Message: confirmText,
+	})
+	return dispatcher.EndGroups
+}
+
+func displayLangName(lang string) string {
+	if lang == i18n.LangZhTW {
+		return i18n.T(i18n.LangZhTW, i18n.KeyLangNameTW)
+	}
+	return i18n.T(i18n.LangEN, i18n.KeyLangNameEN)
+}
+
+func buildLangKeyboard() *tg.ReplyInlineMarkup {
+	return &tg.ReplyInlineMarkup{
+		Rows: []tg.KeyboardButtonRow{
+			{
+				Buttons: []tg.KeyboardButtonClass{
+					&tg.KeyboardButtonCallback{
+						Text: i18n.T(i18n.LangEN, i18n.KeyLangNameEN),
+						Data: []byte(langCallbackPrefix + i18n.LangEN),
+					},
+					&tg.KeyboardButtonCallback{
+						Text: i18n.T(i18n.LangZhTW, i18n.KeyLangNameTW),
+						Data: []byte(langCallbackPrefix + i18n.LangZhTW),
+					},
+				},
+			},
+		},
+	}
 }
 
 func (b *Bot) sendText(ectx *ext.Context, chatID int64, replyToID int, text string) {

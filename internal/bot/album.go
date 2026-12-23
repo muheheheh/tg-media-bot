@@ -199,9 +199,10 @@ type albumGroupKey struct {
 }
 
 type pendingAlbum struct {
-	ectx  *ext.Context
-	msgs  []*tg.Message
-	timer *time.Timer
+	ectx     *ext.Context
+	langCode string
+	msgs     []*tg.Message
+	timer    *time.Timer
 }
 
 // AlbumCollector debounces incoming media messages sharing the same GroupedID
@@ -210,11 +211,11 @@ type AlbumCollector struct {
 	mu      sync.Mutex
 	window  time.Duration
 	groups  map[albumGroupKey]*pendingAlbum
-	onFlush func(ectx *ext.Context, userID int64, msgs []*tg.Message)
+	onFlush func(ectx *ext.Context, userID int64, langCode string, msgs []*tg.Message)
 }
 
 // NewAlbumCollector creates an incoming album debouncer with the given window (default 700ms).
-func NewAlbumCollector(window time.Duration, onFlush func(ectx *ext.Context, userID int64, msgs []*tg.Message)) *AlbumCollector {
+func NewAlbumCollector(window time.Duration, onFlush func(ectx *ext.Context, userID int64, langCode string, msgs []*tg.Message)) *AlbumCollector {
 	if window <= 0 {
 		window = DefaultAlbumWindow
 	}
@@ -226,7 +227,7 @@ func NewAlbumCollector(window time.Duration, onFlush func(ectx *ext.Context, use
 }
 
 // Add appends a grouped message and resets its debounce timer.
-func (c *AlbumCollector) Add(ectx *ext.Context, userID int64, msg *tg.Message) {
+func (c *AlbumCollector) Add(ectx *ext.Context, userID int64, langCode string, msg *tg.Message) {
 	if msg == nil || msg.GroupedID == 0 {
 		return
 	}
@@ -238,8 +239,9 @@ func (c *AlbumCollector) Add(ectx *ext.Context, userID int64, msg *tg.Message) {
 	grp, ok := c.groups[key]
 	if !ok {
 		grp = &pendingAlbum{
-			ectx: ectx,
-			msgs: []*tg.Message{msg},
+			ectx:     ectx,
+			langCode: langCode,
+			msgs:     []*tg.Message{msg},
 		}
 		grp.timer = time.AfterFunc(c.window, func() {
 			c.flush(key)
@@ -248,6 +250,9 @@ func (c *AlbumCollector) Add(ectx *ext.Context, userID int64, msg *tg.Message) {
 		return
 	}
 
+	if grp.langCode == "" && langCode != "" {
+		grp.langCode = langCode
+	}
 	grp.msgs = append(grp.msgs, msg)
 	grp.timer.Reset(c.window)
 }
@@ -266,7 +271,7 @@ func (c *AlbumCollector) flush(key albumGroupKey) {
 	sort.Slice(grp.msgs, func(i, j int) bool {
 		return grp.msgs[i].ID < grp.msgs[j].ID
 	})
-	c.onFlush(grp.ectx, key.userID, grp.msgs)
+	c.onFlush(grp.ectx, key.userID, grp.langCode, grp.msgs)
 }
 
 // Stop cancels all pending timers cleanly on shutdown.

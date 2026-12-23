@@ -3,6 +3,7 @@ package bot
 import (
 	"context"
 	"errors"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -11,8 +12,11 @@ import (
 	"github.com/celestix/gotgproto/ext"
 	"github.com/gotd/td/tg"
 
+	"github.com/muheheheh/tg-media-bot/internal/config"
 	"github.com/muheheheh/tg-media-bot/internal/extractor"
+	"github.com/muheheheh/tg-media-bot/internal/i18n"
 	"github.com/muheheheh/tg-media-bot/internal/media"
+	"github.com/muheheheh/tg-media-bot/internal/store"
 )
 
 func TestTruncateUTF16PreservesEmojiAndEntities(t *testing.T) {
@@ -227,7 +231,7 @@ func TestAlbumCollectorDebounceAndOrder(t *testing.T) {
 		received []*tg.Message
 		done     = make(chan struct{})
 	)
-	collector := NewAlbumCollector(40*time.Millisecond, func(_ *ext.Context, userID int64, msgs []*tg.Message) {
+	collector := NewAlbumCollector(40*time.Millisecond, func(_ *ext.Context, userID int64, _ string, msgs []*tg.Message) {
 		mu.Lock()
 		received = msgs
 		mu.Unlock()
@@ -236,9 +240,9 @@ func TestAlbumCollectorDebounceAndOrder(t *testing.T) {
 	defer collector.Stop()
 
 	// Add out of order; collector should sort by message ID ascending.
-	collector.Add(nil, 100, &tg.Message{ID: 30, GroupedID: 999})
-	collector.Add(nil, 100, &tg.Message{ID: 10, GroupedID: 999})
-	collector.Add(nil, 100, &tg.Message{ID: 20, GroupedID: 999})
+	collector.Add(nil, 100, "en", &tg.Message{ID: 30, GroupedID: 999})
+	collector.Add(nil, 100, "en", &tg.Message{ID: 10, GroupedID: 999})
+	collector.Add(nil, 100, "en", &tg.Message{ID: 20, GroupedID: 999})
 
 	select {
 	case <-done:
@@ -383,27 +387,192 @@ func TestAudioCallbackDataRoundTrip(t *testing.T) {
 	}
 }
 
+func TestLimiterHotUpdateAndActiveCount(t *testing.T) {
+	lim := NewLimiter(1, 10*time.Second)
+	now := time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC)
+	lim.now = func() time.Time { return now }
+
+	if lim.ActiveCount() != 0 {
+		t.Fatalf("ActiveCount = %d, want 0", lim.ActiveCount())
+	}
+
+	rel1, err := lim.Acquire(1)
+	if err != nil {
+		t.Fatalf("Acquire(1) failed: %v", err)
+	}
+	if lim.ActiveCount() != 1 {
+		t.Fatalf("ActiveCount = %d, want 1", lim.ActiveCount())
+	}
+	if _, err := lim.Acquire(2); !errors.Is(err, ErrServerBusy) {
+		t.Fatalf("expected ErrServerBusy at limit 1, got %v", err)
+	}
+
+	// Hot-update concurrency to 2 and cooldown to 0s while task 1 is still active.
+	lim.Update(2, 0)
+
+	rel2, err := lim.Acquire(2)
+	if err != nil {
+		t.Fatalf("Acquire(2) after hot-update failed: %v", err)
+	}
+	if lim.ActiveCount() != 2 {
+		t.Fatalf("ActiveCount = %d, want 2", lim.ActiveCount())
+	}
+
+	// Release user 1; with cooldown updated to 0s, user 1 can immediately acquire again.
+	rel1()
+	if lim.ActiveCount() != 1 {
+		t.Fatalf("ActiveCount = %d, want 1", lim.ActiveCount())
+	}
+	rel1Again, err := lim.Acquire(1)
+	if err != nil {
+		t.Fatalf("Acquire(1) with 0s cooldown failed: %v", err)
+	}
+
+	// Lower limit below current active count: running tasks stay unaffected, new ones are blocked.
+	lim.Update(1, 5*time.Second)
+	if _, err := lim.Acquire(3); !errors.Is(err, ErrServerBusy) {
+		t.Fatalf("expected ErrServerBusy when active(2) >= limit(1), got %v", err)
+	}
+	rel1Again()
+	rel2()
+	if lim.ActiveCount() != 0 {
+		t.Fatalf("ActiveCount = %d, want 0", lim.ActiveCount())
+	}
+}
+
+func TestAdminPermissionsPanelAndStateTransitions(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "state.db")
+	cfg := config.Default()
+	cfg.Telegram.AppID = 1001
+	cfg.Telegram.AppHash = "hash"
+	cfg.Telegram.BotToken = "token"
+	cfg.Access.AdminUsers = []int64{9001}
+	cfg.Runtime.MaxConcurrent = 2
+	cfg.Runtime.UserCooldownSec = 5
+
+	st, err := store.Open(dbPath, store.Settings{
+		MaxConcurrent:   cfg.Runtime.MaxConcurrent,
+		UserCooldownSec: cfg.Runtime.UserCooldownSec,
+	})
+	if err != nil {
+		t.Fatalf("store.Open failed: %v", err)
+	}
+	defer st.Close()
+
+	b, err := New(cfg, st, nil, nil, nil)
+	if err != nil {
+		t.Fatalf("bot.New failed: %v", err)
+	}
+
+	// Initially open mode: both admin and regular users are allowed.
+	if !b.isOpenMode() || !b.isUserAllowed(9001) || !b.isUserAllowed(1001) {
+		t.Fatalf("expected open mode initially")
+	}
+
+	// Toggle to whitelist via admin action.
+	toastKey, err := b.applyAdminAction(adminActionToggleMode)
+	if err != nil || toastKey != i18n.KeyAdminUpdated {
+		t.Fatalf("applyAdminAction(toggle_mode) = (%q, %v)", toastKey, err)
+	}
+	if b.isOpenMode() {
+		t.Fatalf("expected whitelist mode after toggle")
+	}
+	// Admin is always allowed even when not in whitelist; non-admin is blocked.
+	if !b.isUserAllowed(9001) {
+		t.Errorf("admin must always bypass whitelist")
+	}
+	if b.isUserAllowed(1001) {
+		t.Errorf("non-whitelisted user should be denied in whitelist mode")
+	}
+
+	// Allow user via /admin allow <id>.
+	allowMsg := b.handleAdminSubcommand(i18n.LangEN, []string{"allow", "1001"})
+	if !strings.Contains(allowMsg, "1001") || !b.isUserAllowed(1001) {
+		t.Errorf("allow subcommand failed: msg=%q allowed=%v", allowMsg, b.isUserAllowed(1001))
+	}
+
+	// Deny user via /admin deny <id>.
+	denyMsg := b.handleAdminSubcommand(i18n.LangEN, []string{"deny", "1001"})
+	if !strings.Contains(denyMsg, "1001") || b.isUserAllowed(1001) {
+		t.Errorf("deny subcommand failed: msg=%q allowed=%v", denyMsg, b.isUserAllowed(1001))
+	}
+
+	// Adjust concurrency and cooldown and verify limiter hot-update.
+	if _, err := b.applyAdminAction(adminActionConcInc); err != nil {
+		t.Fatalf("conc:+1 failed: %v", err)
+	}
+	if _, err := b.applyAdminAction(adminActionCoolInc); err != nil {
+		t.Fatalf("cool:+5 failed: %v", err)
+	}
+	cur := st.Settings()
+	if cur.MaxConcurrent != 3 || cur.UserCooldownSec != 10 {
+		t.Errorf("settings after adjustments = (%d, %d), want (3, 10)", cur.MaxConcurrent, cur.UserCooldownSec)
+	}
+
+	// Render panel in EN and zh-TW and verify keyboard structure.
+	enText, enMarkup := b.renderAdminPanel(i18n.LangEN)
+	if !strings.Contains(enText, "Whitelist") || !strings.Contains(enText, "/admin allow <user_id>") {
+		t.Errorf("unexpected EN admin panel text: %q", enText)
+	}
+	if len(enMarkup.Rows) != 4 {
+		t.Fatalf("admin panel rows = %d, want 4", len(enMarkup.Rows))
+	}
+
+	twText, twMarkup := b.renderAdminPanel(i18n.LangZhTW)
+	if !strings.Contains(twText, "白名單模式") || !strings.Contains(twText, "/admin allow <user_id>") {
+		t.Errorf("unexpected zh-TW admin panel text: %q", twText)
+	}
+	if len(twMarkup.Rows) != 4 {
+		t.Fatalf("zh-TW admin panel rows = %d, want 4", len(twMarkup.Rows))
+	}
+}
+
 func TestBuildPostCaptionAndFriendlyErrors(t *testing.T) {
-	caption := BuildPostCaption("TestAuthor", "Post body", "https://www.douyin.com/video/123", 2, 3, 1)
+	caption := BuildPostCaption(i18n.LangEN, "TestAuthor", "Post body", "https://www.douyin.com/video/123", 2, 3, 1)
 	if !strings.Contains(caption, "Author: TestAuthor") ||
 		!strings.Contains(caption, "Source: https://www.douyin.com/video/123") ||
 		!strings.Contains(caption, "Sent 2/3 (1 failed)") {
-		t.Fatalf("unexpected caption: %q", caption)
+		t.Fatalf("unexpected EN caption: %q", caption)
 	}
 
-	if got := FormatFriendlyError(media.ErrFileTooLarge); !strings.Contains(got, "500 MB") {
+	captionTW := BuildPostCaption(i18n.LangZhTW, "TestAuthor", "Post body", "https://www.douyin.com/video/123", 2, 3, 1)
+	if !strings.Contains(captionTW, "作者：TestAuthor") ||
+		!strings.Contains(captionTW, "原始連結：https://www.douyin.com/video/123") ||
+		!strings.Contains(captionTW, "已傳送 2/3（失敗 1）") {
+		t.Fatalf("unexpected zh-TW caption: %q", captionTW)
+	}
+
+	if got := FormatFriendlyError(i18n.LangEN, media.ErrFileTooLarge); !strings.Contains(got, "500 MB") {
 		t.Errorf("unexpected file too large error: %q", got)
 	}
-	if got := FormatFriendlyError(ErrPrivateAccessDenied); !strings.Contains(got, "current members") {
+	if got := FormatFriendlyError(i18n.LangEN, ErrPrivateAccessDenied); !strings.Contains(got, "current members") {
 		t.Errorf("unexpected private access error: %q", got)
 	}
-	if got := FormatFriendlyError(extractor.ErrNotFound); !strings.Contains(got, "not found") {
+	if got := FormatFriendlyError(i18n.LangEN, extractor.ErrNotFound); !strings.Contains(got, "not found") {
 		t.Errorf("unexpected not found error: %q", got)
 	}
-	if got := FormatFriendlyError(&extractor.UnsupportedLinkError{Platform: "douyin", Kind: "live", Reason: "Live streams are not supported."}); got != "Live streams are not supported." {
-		t.Errorf("unexpected unsupported link error: %q", got)
+
+	// UnsupportedLinkError renders localized messages in both EN and zh-TW.
+	for _, tc := range []struct {
+		kind   string
+		wantEN string
+		wantTW string
+	}{
+		{kind: "live", wantEN: "Live streams are not supported", wantTW: "不支援直播連結"},
+		{kind: "user", wantEN: "User profiles are not supported", wantTW: "不支援帳號主頁連結"},
+		{kind: "collection", wantEN: "Collections are not supported", wantTW: "不支援合集連結"},
+		{kind: "unknown", wantEN: "not supported", wantTW: "不支援此連結類型"},
+	} {
+		err := &extractor.UnsupportedLinkError{Platform: "douyin", Kind: tc.kind}
+		if got := FormatFriendlyError(i18n.LangEN, err); !strings.Contains(got, tc.wantEN) {
+			t.Errorf("EN UnsupportedLinkError(%s) = %q, want substring %q", tc.kind, got, tc.wantEN)
+		}
+		if got := FormatFriendlyError(i18n.LangZhTW, err); !strings.Contains(got, tc.wantTW) {
+			t.Errorf("zh-TW UnsupportedLinkError(%s) = %q, want substring %q", tc.kind, got, tc.wantTW)
+		}
 	}
-	if got := FormatFriendlyError(errors.New("some raw internal stack error")); strings.Contains(got, "raw internal") {
+
+	if got := FormatFriendlyError(i18n.LangEN, errors.New("some raw internal stack error")); strings.Contains(got, "raw internal") {
 		t.Errorf("friendly error leaked raw error: %q", got)
 	}
 }

@@ -3,13 +3,13 @@ package bot
 import (
 	"context"
 	"errors"
-	"fmt"
 	"strings"
 	"unicode/utf16"
 
 	"github.com/gotd/td/tg"
 
 	"github.com/muheheheh/tg-media-bot/internal/extractor"
+	"github.com/muheheheh/tg-media-bot/internal/i18n"
 	"github.com/muheheheh/tg-media-bot/internal/media"
 )
 
@@ -189,38 +189,47 @@ func cloneEntityWithLength(e tg.MessageEntityClass, offset, length int) tg.Messa
 	}
 }
 
-// BuildPostCaption constructs the caption with author, UTF-16 truncated description,
-// canonical URL, and optional partial failure summary.
-func BuildPostCaption(author, desc, canonicalURL string, sent, total, failed int) string {
+// BuildPostCaption constructs the localized caption with author, UTF-16 truncated
+// description, canonical URL, and optional partial failure summary.
+func BuildPostCaption(lang, author, desc, canonicalURL string, sent, total, failed int) string {
 	var parts []string
 	if strings.TrimSpace(author) != "" {
-		parts = append(parts, "Author: "+strings.TrimSpace(author))
+		parts = append(parts, i18n.T(lang, i18n.KeyCaptionAuthor, strings.TrimSpace(author)))
 	}
 	if strings.TrimSpace(desc) != "" {
 		truncatedDesc, _ := TruncateUTF16(strings.TrimSpace(desc), nil, MaxPostDescUTF16)
 		parts = append(parts, truncatedDesc)
 	}
 	if strings.TrimSpace(canonicalURL) != "" {
-		parts = append(parts, "Source: "+strings.TrimSpace(canonicalURL))
+		parts = append(parts, i18n.T(lang, i18n.KeyCaptionSource, strings.TrimSpace(canonicalURL)))
 	}
 	if failed > 0 && total > 0 {
-		parts = append(parts, fmt.Sprintf("⚠️ Sent %d/%d (%d failed)", sent, total, failed))
+		parts = append(parts, i18n.T(lang, i18n.KeyCaptionPartial, sent, total, failed))
 	}
 	caption := strings.Join(parts, "\n")
 	caption, _ = TruncateUTF16(caption, nil, MaxCaptionUTF16)
 	return caption
 }
 
-// FormatFriendlyError converts internal/network/Telegram errors into clean
+// FormatFriendlyError converts internal/network/Telegram errors into localized
 // messages suitable for end users (raw errors should only be written to logs).
-func FormatFriendlyError(err error) string {
+func FormatFriendlyError(lang string, err error) string {
 	if err == nil {
 		return ""
 	}
 
 	var unsup *extractor.UnsupportedLinkError
-	if errors.As(err, &unsup) && strings.TrimSpace(unsup.Reason) != "" {
-		return unsup.Reason
+	if errors.As(err, &unsup) {
+		switch strings.ToLower(strings.TrimSpace(unsup.Kind)) {
+		case "live":
+			return i18n.T(lang, i18n.KeyErrUnsupportedLive)
+		case "user":
+			return i18n.T(lang, i18n.KeyErrUnsupportedUser)
+		case "collection":
+			return i18n.T(lang, i18n.KeyErrUnsupportedCollection)
+		default:
+			return i18n.T(lang, i18n.KeyErrUnsupportedLink)
+		}
 	}
 
 	var cd *CooldownError
@@ -229,45 +238,45 @@ func FormatFriendlyError(err error) string {
 		if secs < 1 {
 			secs = 1
 		}
-		return fmt.Sprintf("Too many requests. Please wait %d seconds and try again.", secs)
+		return i18n.T(lang, i18n.KeyErrCooldown, secs)
 	}
 
 	switch {
 	case errors.Is(err, ErrUserBusy):
-		return "You already have an active task. Please wait for it to finish."
+		return i18n.T(lang, i18n.KeyErrUserBusy)
 	case errors.Is(err, ErrServerBusy):
-		return "The processing queue is currently full. Please try again later."
+		return i18n.T(lang, i18n.KeyErrServerBusy)
 	case errors.Is(err, ErrPrivateAccessDenied):
-		return "Only current members of this private channel or group can relay this link."
+		return i18n.T(lang, i18n.KeyErrPrivateAccessDenied)
 	case errors.Is(err, ErrMessageNotFound):
-		return "Telegram message not found. Please check the link or bot permissions."
+		return i18n.T(lang, i18n.KeyErrMessageNotFound)
 	case errors.Is(err, extractor.ErrUnsupportedLink):
-		return "This link type is not supported."
+		return i18n.T(lang, i18n.KeyErrUnsupportedLink)
 	case errors.Is(err, extractor.ErrNotFound):
-		return "Post not found. It may have been deleted, set to private, or the link is invalid."
+		return i18n.T(lang, i18n.KeyErrPostNotFound)
 	case errors.Is(err, extractor.ErrEmptyMedia):
-		return "No downloadable photos or videos found in this post."
+		return i18n.T(lang, i18n.KeyErrEmptyMedia)
 	case errors.Is(err, extractor.ErrParseFailed):
-		return "Failed to parse the link. Please try again later."
+		return i18n.T(lang, i18n.KeyErrParseFailed)
 	case errors.Is(err, media.ErrFileTooLarge):
-		return "File exceeds the 500 MB single-file limit."
+		return i18n.T(lang, i18n.KeyErrFileTooLarge)
 	case errors.Is(err, context.DeadlineExceeded):
-		return "Request timed out. Please try again later."
+		return i18n.T(lang, i18n.KeyErrTimeout)
 	case errors.Is(err, context.Canceled):
-		return "Task was canceled."
+		return i18n.T(lang, i18n.KeyErrCanceled)
 	}
 
 	msg := strings.ToUpper(err.Error())
 	switch {
 	case strings.Contains(msg, "FLOOD_WAIT"):
-		return "Telegram rate limit hit. Please try again later."
+		return i18n.T(lang, i18n.KeyErrFloodWait)
 	case strings.Contains(msg, "CHANNEL_PRIVATE"), strings.Contains(msg, "CHAT_ADMIN_REQUIRED"), strings.Contains(msg, "USER_NOT_PARTICIPANT"):
-		return "The bot cannot access this channel or group. Please verify it is public or properly authorized."
+		return i18n.T(lang, i18n.KeyErrChannelAccess)
 	case strings.Contains(msg, "MESSAGE_ID_INVALID"), strings.Contains(msg, "MSG_ID_INVALID"):
-		return "Message does not exist or has been deleted."
+		return i18n.T(lang, i18n.KeyErrMessageDeleted)
 	case strings.Contains(msg, "PHOTO_INVALID_DIMENSIONS"):
-		return "Image dimensions exceed Telegram limits."
+		return i18n.T(lang, i18n.KeyErrPhotoDimensions)
 	default:
-		return "Processing failed. Please try again later."
+		return i18n.T(lang, i18n.KeyErrGeneric)
 	}
 }

@@ -136,10 +136,11 @@ func (b *Bot) handleTelegramLink(ectx *ext.Context, update *ext.Update, link *Te
 	}
 	chatID := user.ID
 	replyToID := update.EffectiveMessage.ID
+	lang := b.resolveUserLang(user.ID, user.LangCode)
 
 	release, err := b.limiter.Acquire(chatID)
 	if err != nil {
-		b.sendText(ectx, chatID, replyToID, FormatFriendlyError(err))
+		b.sendText(ectx, chatID, replyToID, FormatFriendlyError(lang, err))
 		return
 	}
 
@@ -158,7 +159,7 @@ func (b *Bot) handleTelegramLink(ectx *ext.Context, update *ext.Update, link *Te
 				"msg_id", link.MessageID,
 				"err", err,
 			)
-			b.sendText(ectx, chatID, replyToID, FormatFriendlyError(err))
+			b.sendText(ectx, chatID, replyToID, FormatFriendlyError(lang, err))
 		}
 	}()
 }
@@ -195,7 +196,7 @@ func (b *Bot) processTelegramLink(taskCtx context.Context, ectx *ext.Context, us
 		}
 
 		// Open-mode security check: requester MUST be a current member of the private channel.
-		if b.cfg.IsOpenMode() {
+		if b.isOpenMode() {
 			if err := verifyPrivateChannelMembership(taskCtx, ectx.Raw, inputChannel, user); err != nil {
 				return ErrPrivateAccessDenied
 			}

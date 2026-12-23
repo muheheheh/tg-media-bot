@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -37,9 +38,10 @@ type TelegramConfig struct {
 	SessionPath string `toml:"session_path"`
 }
 
-// AccessConfig controls who may use the bot.
+// AccessConfig controls who may use or administer the bot.
 type AccessConfig struct {
 	AllowedUsers []int64 `toml:"allowed_users"`
+	AdminUsers   []int64 `toml:"admin_users"`
 }
 
 // ProxyConfig configures an optional outbound HTTP/SOCKS5 proxy.
@@ -47,10 +49,11 @@ type ProxyConfig struct {
 	URL string `toml:"url"`
 }
 
-// RuntimeConfig configures concurrency, limits, logging, and temporary storage.
+// RuntimeConfig configures concurrency, limits, logging, state storage, and temporary storage.
 type RuntimeConfig struct {
 	LogLevel        string `toml:"log_level"`
 	TempDir         string `toml:"temp_dir"`
+	StatePath       string `toml:"state_path"`
 	MaxConcurrent   int    `toml:"max_concurrent"`
 	UserCooldownSec int    `toml:"user_cooldown_sec"`
 	TaskTimeoutSec  int    `toml:"task_timeout_sec"`
@@ -128,6 +131,13 @@ func applyEnv(cfg *Config) error {
 		}
 		cfg.Access.AllowedUsers = users
 	}
+	if v, ok := os.LookupEnv("ADMIN_USERS"); ok {
+		admins, err := parseInt64List(v)
+		if err != nil {
+			return fmt.Errorf("invalid ADMIN_USERS %q: %w", v, err)
+		}
+		cfg.Access.AdminUsers = admins
+	}
 	if v := strings.TrimSpace(os.Getenv("PROXY")); v != "" {
 		cfg.Proxy.URL = v
 	} else if v := strings.TrimSpace(os.Getenv("PROXY_URL")); v != "" {
@@ -138,6 +148,9 @@ func applyEnv(cfg *Config) error {
 	}
 	if v := strings.TrimSpace(os.Getenv("TEMP_DIR")); v != "" {
 		cfg.Runtime.TempDir = v
+	}
+	if v := strings.TrimSpace(os.Getenv("STATE_PATH")); v != "" {
+		cfg.Runtime.StatePath = v
 	}
 	if v := strings.TrimSpace(os.Getenv("MAX_CONCURRENT")); v != "" {
 		n, err := strconv.Atoi(v)
@@ -180,6 +193,9 @@ func applyDefaults(cfg *Config) {
 	if strings.TrimSpace(cfg.Runtime.TempDir) == "" {
 		cfg.Runtime.TempDir = DefaultTempDir
 	}
+	if strings.TrimSpace(cfg.Runtime.StatePath) == "" {
+		cfg.Runtime.StatePath = filepath.Join(filepath.Dir(cfg.Telegram.SessionPath), "state.db")
+	}
 	if cfg.Runtime.MaxConcurrent <= 0 {
 		cfg.Runtime.MaxConcurrent = DefaultMaxConcurrent
 	}
@@ -213,9 +229,22 @@ func (c *Config) IsOpenMode() bool {
 	return len(c.Access.AllowedUsers) == 0
 }
 
+// IsAdmin reports whether a Telegram user ID is configured as an administrator.
+func (c *Config) IsAdmin(userID int64) bool {
+	if c == nil {
+		return false
+	}
+	for _, id := range c.Access.AdminUsers {
+		if id == userID {
+			return true
+		}
+	}
+	return false
+}
+
 // IsUserAllowed checks whether a Telegram user ID is permitted.
 func (c *Config) IsUserAllowed(userID int64) bool {
-	if c.IsOpenMode() {
+	if c.IsAdmin(userID) || c.IsOpenMode() {
 		return true
 	}
 	for _, id := range c.Access.AllowedUsers {

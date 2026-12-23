@@ -34,6 +34,8 @@ type CachedMediaRef struct {
 type CachedPost struct {
 	Platform     string
 	PostID       string
+	Author       string
+	Desc         string
 	Caption      string
 	CanonicalURL string
 	Audio        *extractor.AudioInfo

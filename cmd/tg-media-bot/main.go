@@ -13,6 +13,7 @@ import (
 	"github.com/muheheheh/tg-media-bot/internal/config"
 	"github.com/muheheheh/tg-media-bot/internal/extractor"
 	"github.com/muheheheh/tg-media-bot/internal/extractor/douyin"
+	"github.com/muheheheh/tg-media-bot/internal/store"
 )
 
 func main() {
@@ -28,6 +29,17 @@ func main() {
 	logger := newLogger(cfg.Runtime.LogLevel)
 	slog.SetDefault(logger)
 
+	stateStore, err := store.Open(cfg.Runtime.StatePath, store.Settings{
+		AllowedUsers:    cfg.Access.AllowedUsers,
+		MaxConcurrent:   cfg.Runtime.MaxConcurrent,
+		UserCooldownSec: cfg.Runtime.UserCooldownSec,
+	})
+	if err != nil {
+		logger.Error("failed to open state store", "path", cfg.Runtime.StatePath, "err", err)
+		os.Exit(1)
+	}
+	defer stateStore.Close()
+
 	httpClient, err := bot.NewHTTPClient(cfg.Proxy.URL)
 	if err != nil {
 		logger.Error("failed to initialize http client", "err", err)
@@ -38,7 +50,7 @@ func main() {
 		douyin.NewParser(httpClient),
 	)
 
-	instance, err := bot.New(cfg, registry, httpClient, logger)
+	instance, err := bot.New(cfg, stateStore, registry, httpClient, logger)
 	if err != nil {
 		logger.Error("failed to initialize bot", "err", err)
 		os.Exit(1)

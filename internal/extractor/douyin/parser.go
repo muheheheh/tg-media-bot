@@ -106,21 +106,18 @@ func ClassifyUnsupported(rawURL string) error {
 		return &extractor.UnsupportedLinkError{
 			Platform: PlatformName,
 			Kind:     "live",
-			Reason:   "Douyin live streams are not supported. Please send a specific video or image post link.",
 		}
 	}
 	if strings.Contains(path, "/user/") || strings.Contains(path, "/share/user/") {
 		return &extractor.UnsupportedLinkError{
 			Platform: PlatformName,
 			Kind:     "user",
-			Reason:   "Douyin user profiles are not supported. Please send a specific video or image post link.",
 		}
 	}
 	if strings.Contains(path, "/collection/") || strings.Contains(path, "/share/mix/") || strings.Contains(path, "/mix/") {
 		return &extractor.UnsupportedLinkError{
 			Platform: PlatformName,
 			Kind:     "collection",
-			Reason:   "Douyin collections are not supported. Please send a single video or image post link.",
 		}
 	}
 	return nil

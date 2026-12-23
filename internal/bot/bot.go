@@ -25,11 +25,14 @@ import (
 
 	"github.com/muheheheh/tg-media-bot/internal/config"
 	"github.com/muheheheh/tg-media-bot/internal/extractor"
+	"github.com/muheheheh/tg-media-bot/internal/i18n"
+	"github.com/muheheheh/tg-media-bot/internal/store"
 )
 
 // Bot coordinates Telegram updates, Telegram link/media resending, and multi-platform extraction.
 type Bot struct {
 	cfg            *config.Config
+	store          *store.Store
 	logger         *slog.Logger
 	baseCtx        context.Context
 	client         *gotgproto.Client
@@ -42,7 +45,7 @@ type Bot struct {
 
 // New constructs a Bot instance without connecting yet.
 // If httpClient is nil, a default client configured with cfg.Proxy.URL is created.
-func New(cfg *config.Config, registry *extractor.Registry, httpClient *http.Client, logger *slog.Logger) (*Bot, error) {
+func New(cfg *config.Config, st *store.Store, registry *extractor.Registry, httpClient *http.Client, logger *slog.Logger) (*Bot, error) {
 	if logger == nil {
 		logger = slog.Default()
 	}
@@ -57,14 +60,23 @@ func New(cfg *config.Config, registry *extractor.Registry, httpClient *http.Clie
 		}
 	}
 
+	maxConcurrent := cfg.Runtime.MaxConcurrent
+	cooldown := cfg.UserCooldown()
+	if st != nil {
+		s := st.Settings()
+		maxConcurrent = s.MaxConcurrent
+		cooldown = time.Duration(s.UserCooldownSec) * time.Second
+	}
+
 	b := &Bot{
 		cfg:        cfg,
+		store:      st,
 		logger:     logger,
 		baseCtx:    context.Background(),
 		httpClient: httpClient,
 		registry:   registry,
 		cache:      NewCache(DefaultCacheCapacity, DefaultCacheTTL),
-		limiter:    NewLimiter(cfg.Runtime.MaxConcurrent, cfg.UserCooldown()),
+		limiter:    NewLimiter(maxConcurrent, cooldown),
 	}
 	b.albumCollector = NewAlbumCollector(DefaultAlbumWindow, b.onDirectAlbumFlush)
 	return b, nil
@@ -118,11 +130,14 @@ func (b *Bot) Run(ctx context.Context) error {
 	b.client = client
 
 	b.registerHandlers(client.Dispatcher)
+	b.registerBotCommands(ctx)
 
+	cur := b.currentSettings()
 	b.logger.Info("tg-media-bot started",
 		"bot_username", client.Self.Username,
-		"open_mode", b.cfg.IsOpenMode(),
-		"max_concurrent", b.cfg.Runtime.MaxConcurrent,
+		"access_mode", cur.AccessMode,
+		"max_concurrent", cur.MaxConcurrent,
+		"user_cooldown_sec", cur.UserCooldownSec,
 		"extractors", len(b.registry.List()),
 	)
 
@@ -132,11 +147,73 @@ func (b *Bot) Run(ctx context.Context) error {
 	return nil
 }
 
+func (b *Bot) registerBotCommands(ctx context.Context) {
+	if b.client == nil {
+		return
+	}
+	_, err := b.client.API().BotsSetBotCommands(ctx, &tg.BotsSetBotCommandsRequest{
+		Scope:    &tg.BotCommandScopeDefault{},
+		LangCode: "",
+		Commands: []tg.BotCommand{
+			{Command: "start", Description: "Start the bot"},
+			{Command: "help", Description: "Supported formats and usage"},
+			{Command: "lang", Description: "Switch display language"},
+		},
+	})
+	if err != nil {
+		b.logger.Warn("failed to register bot commands", "err", err)
+	}
+}
+
 func (b *Bot) registerHandlers(dp dispatcher.Dispatcher) {
 	dp.AddHandlerToGroup(handlers.NewCommand("start", b.handleStart), 0)
 	dp.AddHandlerToGroup(handlers.NewCommand("help", b.handleHelp), 0)
+	dp.AddHandlerToGroup(handlers.NewCommand("lang", b.handleLang), 0)
+	dp.AddHandlerToGroup(handlers.NewCommand("admin", b.handleAdmin), 0)
 	dp.AddHandlerToGroup(handlers.NewCallbackQuery(filters.CallbackQuery.Prefix(audioCallbackPrefix), b.handleAudioCallback), 0)
+	dp.AddHandlerToGroup(handlers.NewCallbackQuery(filters.CallbackQuery.Prefix(langCallbackPrefix), b.handleLangCallback), 0)
+	dp.AddHandlerToGroup(handlers.NewCallbackQuery(filters.CallbackQuery.Prefix(adminCallbackPrefix), b.handleAdminCallback), 0)
 	dp.AddHandlerToGroup(handlers.NewMessage(filters.Message.All, b.handleIncomingMessage), 1)
+}
+
+func (b *Bot) isUserAllowed(userID int64) bool {
+	if b.cfg.IsAdmin(userID) {
+		return true
+	}
+	if b.store != nil {
+		return b.store.IsUserAllowed(userID)
+	}
+	return b.cfg.IsUserAllowed(userID)
+}
+
+func (b *Bot) isOpenMode() bool {
+	if b.store != nil {
+		return b.store.Settings().AccessMode == store.AccessModeOpen
+	}
+	return b.cfg.IsOpenMode()
+}
+
+func (b *Bot) resolveUserLang(userID int64, tgLangCode string) string {
+	var stored string
+	if b.store != nil {
+		if l, ok := b.store.GetUserLang(userID); ok {
+			stored = l
+		}
+	}
+	return i18n.ResolveLang(stored, tgLangCode)
+}
+
+func (b *Bot) userLangFromUpdate(update *ext.Update) string {
+	if update == nil {
+		return i18n.LangEN
+	}
+	if u := update.EffectiveUser(); u != nil {
+		return b.resolveUserLang(u.ID, u.LangCode)
+	}
+	if update.CallbackQuery != nil {
+		return b.resolveUserLang(update.CallbackQuery.UserID, "")
+	}
+	return i18n.LangEN
 }
 
 func (b *Bot) handleIncomingMessage(ectx *ext.Context, update *ext.Update) error {
@@ -150,8 +227,9 @@ func (b *Bot) handleIncomingMessage(ectx *ext.Context, update *ext.Update) error
 		return dispatcher.EndGroups
 	}
 
-	if !b.cfg.IsUserAllowed(user.ID) {
-		b.sendText(ectx, user.ID, msg.ID, "You do not have permission to use this bot.")
+	lang := b.resolveUserLang(user.ID, user.LangCode)
+	if !b.isUserAllowed(user.ID) {
+		b.sendText(ectx, user.ID, msg.ID, i18n.T(lang, i18n.KeyPermissionDenied))
 		return dispatcher.EndGroups
 	}
 
@@ -160,10 +238,10 @@ func (b *Bot) handleIncomingMessage(ectx *ext.Context, update *ext.Update) error
 	// so URLs with link previews flow through to Telegram/platform link handlers.
 	if hasTransferableMedia(msg.Media) {
 		if msg.GroupedID != 0 {
-			b.albumCollector.Add(ectx, user.ID, msg.Message)
+			b.albumCollector.Add(ectx, user.ID, user.LangCode, msg.Message)
 			return dispatcher.EndGroups
 		}
-		b.handleDirectMediaSingle(ectx, user.ID, msg.Message)
+		b.handleDirectMediaSingle(ectx, user.ID, lang, msg.Message)
 		return dispatcher.EndGroups
 	}
 
@@ -185,14 +263,14 @@ func (b *Bot) handleIncomingMessage(ectx *ext.Context, update *ext.Update) error
 	}
 
 	// Unrecognized private text: send friendly guidance.
-	b.sendText(ectx, user.ID, msg.ID, fallbackGuideText)
+	b.sendText(ectx, user.ID, msg.ID, i18n.T(lang, i18n.KeyFallbackGuide))
 	return dispatcher.EndGroups
 }
 
-func (b *Bot) handleDirectMediaSingle(ectx *ext.Context, userID int64, msg *tg.Message) {
+func (b *Bot) handleDirectMediaSingle(ectx *ext.Context, userID int64, lang string, msg *tg.Message) {
 	release, err := b.limiter.Acquire(userID)
 	if err != nil {
-		b.sendText(ectx, userID, msg.ID, FormatFriendlyError(err))
+		b.sendText(ectx, userID, msg.ID, FormatFriendlyError(lang, err))
 		return
 	}
 	go func() {
@@ -202,20 +280,21 @@ func (b *Bot) handleDirectMediaSingle(ectx *ext.Context, userID int64, msg *tg.M
 
 		if err := b.resendTelegramMessages(taskCtx, ectx, userID, msg.ID, []*tg.Message{msg}); err != nil {
 			b.logger.Warn("direct media resend failed", "user_id", userID, "msg_id", msg.ID, "err", err)
-			b.sendText(ectx, userID, msg.ID, FormatFriendlyError(err))
+			b.sendText(ectx, userID, msg.ID, FormatFriendlyError(lang, err))
 		}
 	}()
 }
 
-func (b *Bot) onDirectAlbumFlush(ectx *ext.Context, userID int64, msgs []*tg.Message) {
+func (b *Bot) onDirectAlbumFlush(ectx *ext.Context, userID int64, langCode string, msgs []*tg.Message) {
 	if len(msgs) == 0 {
 		return
 	}
 	replyToID := msgs[0].ID
+	lang := b.resolveUserLang(userID, langCode)
 
 	release, err := b.limiter.Acquire(userID)
 	if err != nil {
-		b.sendText(ectx, userID, replyToID, FormatFriendlyError(err))
+		b.sendText(ectx, userID, replyToID, FormatFriendlyError(lang, err))
 		return
 	}
 	go func() {
@@ -225,7 +304,7 @@ func (b *Bot) onDirectAlbumFlush(ectx *ext.Context, userID int64, msgs []*tg.Mes
 
 		if err := b.resendTelegramMessages(taskCtx, ectx, userID, replyToID, msgs); err != nil {
 			b.logger.Warn("direct album resend failed", "user_id", userID, "count", len(msgs), "err", err)
-			b.sendText(ectx, userID, replyToID, FormatFriendlyError(err))
+			b.sendText(ectx, userID, replyToID, FormatFriendlyError(lang, err))
 		}
 	}()
 }

@@ -55,6 +55,28 @@ func NewLimiter(maxGlobal int, cooldown time.Duration) *Limiter {
 	}
 }
 
+// Update hot-reloads the global concurrency limit and per-user cooldown
+// without interrupting currently running tasks.
+func (l *Limiter) Update(maxGlobal int, cooldown time.Duration) {
+	if maxGlobal < 1 {
+		maxGlobal = 1
+	}
+	if cooldown < 0 {
+		cooldown = 0
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.maxGlobal = maxGlobal
+	l.cooldown = cooldown
+}
+
+// ActiveCount returns the number of currently running tasks.
+func (l *Limiter) ActiveCount() int {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.activeTotal
+}
+
 // Acquire tries to reserve a task slot for userID.
 // The returned release function MUST be called once when the task completes.
 func (l *Limiter) Acquire(userID int64) (func(), error) {
