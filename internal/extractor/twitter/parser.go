@@ -21,10 +21,11 @@ const (
 	// PlatformDisplayName is the human-readable platform label.
 	PlatformDisplayName = "X"
 
-	defaultUserAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
-	defaultReferer   = "https://x.com/"
-	defaultVxBase    = "https://api.vxtwitter.com"
-	defaultFxBase    = "https://api.fxtwitter.com"
+	defaultAPIUserAgent   = "tg-media-bot/1.0 (+https://github.com/muheheheh/tg-media-bot)"
+	defaultMediaUserAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+	defaultReferer        = "https://x.com/"
+	defaultVxBase         = "https://api.vxtwitter.com"
+	defaultFxBase         = "https://api.fxtwitter.com"
 )
 
 var _ extractor.Extractor = (*Extractor)(nil)
@@ -46,7 +47,7 @@ func New(client *http.Client) *Extractor {
 		client:    client,
 		vxBase:    defaultVxBase,
 		fxBase:    defaultFxBase,
-		userAgent: defaultUserAgent,
+		userAgent: defaultAPIUserAgent,
 	}
 }
 
@@ -234,12 +235,8 @@ func (e *Extractor) Extract(ctx context.Context, postID string) (*extractor.Post
 }
 
 func (e *Extractor) downloadHeaders() map[string]string {
-	ua := e.userAgent
-	if ua == "" {
-		ua = defaultUserAgent
-	}
 	return map[string]string{
-		"User-Agent": ua,
+		"User-Agent": defaultMediaUserAgent,
 		"Referer":    defaultReferer,
 	}
 }
