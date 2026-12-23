@@ -560,7 +560,9 @@ func TestBuildPostCaptionAndFriendlyErrors(t *testing.T) {
 	}{
 		{kind: "live", wantEN: "Live streams are not supported", wantTW: "不支援直播連結"},
 		{kind: "user", wantEN: "User profiles are not supported", wantTW: "不支援帳號主頁連結"},
+		{kind: "profile", wantEN: "User profiles are not supported", wantTW: "不支援帳號主頁連結"},
 		{kind: "collection", wantEN: "Collections are not supported", wantTW: "不支援合集連結"},
+		{kind: "story", wantEN: "Stories are not supported", wantTW: "不支援限時動態連結"},
 		{kind: "unknown", wantEN: "not supported", wantTW: "不支援此連結類型"},
 	} {
 		err := &extractor.UnsupportedLinkError{Platform: "douyin", Kind: tc.kind}

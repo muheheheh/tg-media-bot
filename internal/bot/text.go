@@ -223,10 +223,12 @@ func FormatFriendlyError(lang string, err error) string {
 		switch strings.ToLower(strings.TrimSpace(unsup.Kind)) {
 		case "live":
 			return i18n.T(lang, i18n.KeyErrUnsupportedLive)
-		case "user":
+		case "user", "profile":
 			return i18n.T(lang, i18n.KeyErrUnsupportedUser)
 		case "collection":
 			return i18n.T(lang, i18n.KeyErrUnsupportedCollection)
+		case "story":
+			return i18n.T(lang, i18n.KeyErrUnsupportedStory)
 		default:
 			return i18n.T(lang, i18n.KeyErrUnsupportedLink)
 		}

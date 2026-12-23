@@ -37,6 +37,7 @@ const (
 	KeyErrUnsupportedLive       Key = "err_unsupported_live"
 	KeyErrUnsupportedUser       Key = "err_unsupported_user"
 	KeyErrUnsupportedCollection Key = "err_unsupported_collection"
+	KeyErrUnsupportedStory      Key = "err_unsupported_story"
 	KeyErrUnsupportedLink       Key = "err_unsupported_link"
 	KeyErrCooldown              Key = "err_cooldown"
 	KeyErrUserBusy              Key = "err_user_busy"
@@ -98,6 +99,7 @@ var allKeys = []Key{
 	KeyErrUnsupportedLive,
 	KeyErrUnsupportedUser,
 	KeyErrUnsupportedCollection,
+	KeyErrUnsupportedStory,
 	KeyErrUnsupportedLink,
 	KeyErrCooldown,
 	KeyErrUserBusy,
