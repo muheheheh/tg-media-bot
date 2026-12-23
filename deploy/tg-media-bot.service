@@ -1,0 +1,21 @@
+[Unit]
+Description=tg-media-bot - Telegram Media & Douyin Extraction Bot
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=tgbot
+Group=tgbot
+WorkingDirectory=/opt/tg-media-bot
+ExecStart=/opt/tg-media-bot/tg-media-bot -config /opt/tg-media-bot/config.toml
+Restart=on-failure
+RestartSec=5s
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/tg-media-bot/data
+
+[Install]
+WantedBy=multi-user.target

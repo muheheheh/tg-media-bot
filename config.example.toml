@@ -1,0 +1,26 @@
+# tg-media-bot configuration example
+# Copy to config.toml and fill in your Telegram credentials.
+# Environment variables override values in this file.
+
+[telegram]
+app_id = 123456
+app_hash = "0123456789abcdef0123456789abcdef"
+bot_token = "123456789:AAExampleBotTokenHere"
+session_path = "data/session.db"
+
+[access]
+# Leave empty for open mode (all Telegram users can use the bot).
+# In open mode, private channel links (t.me/c/...) require membership verification.
+allowed_users = []
+
+[proxy]
+# Optional proxy URL, e.g. "socks5://127.0.0.1:1080" or "http://127.0.0.1:7890"
+url = ""
+
+[runtime]
+log_level = "info"
+temp_dir = "data/tmp"
+max_concurrent = 3
+user_cooldown_sec = 5
+task_timeout_sec = 300
+max_file_size_mb = 500

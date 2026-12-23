@@ -1,0 +1,12 @@
+.git
+.github
+bin/
+data/
+config.toml
+*.db
+*.db-*
+*.out
+coverage.txt
+.DS_Store
+README.md
+deploy/
