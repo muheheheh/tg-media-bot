@@ -6,14 +6,13 @@ var messagesEN = map[Key]string{
 1. Telegram Message Relay
 Send a Telegram message link or forward photos, videos, files, or albums to receive them as forwardable messages.
 
-2. Cookie-Free Media Extraction (Douyin / X / Instagram)
-Paste a Douyin, X (Twitter), or Instagram post link to extract original photos, videos, carousels, Live Photos, and background audio without logging in.
+2. Cookie-Free Media Extraction (Douyin / X)
+Paste a Douyin or X (Twitter) post link to extract original photos, videos, GIFs, Live Photos, and background audio without logging in.
 
 Examples:
 • https://t.me/telegram/1
 • https://www.douyin.com/video/7372484719365098803
 • https://x.com/user/status/1234567890123456789
-• https://www.instagram.com/p/CxYz1234567/
 
 Send /help for supported formats and limits, or /lang to switch language.`,
 
@@ -30,8 +29,7 @@ Note: In open-access mode, private channel links require you to be a current mem
 2. Cookie-Free Media Extraction
 • Douyin: share texts, v.douyin.com short links, douyin.com/video|note|slides, iesdouyin.com/share, and modal_id links (watermark-free videos, image albums, Live Photos, and "🎵 Extract Audio")
 • X (Twitter): x.com / twitter.com / fxtwitter.com / vxtwitter.com status links (photos, videos, GIFs, and quoted media)
-• Instagram: instagram.com/p|reel|reels|tv and instagr.am/p links (photos, Reels, videos, and carousels)
-• User profiles, collections, live streams, and Stories are not supported
+• User profiles, collections, and live streams are not supported
 
 3. Limits & Commands
 • Private chats only
@@ -39,11 +37,11 @@ Note: In open-access mode, private channel links require you to be a current mem
 • Max 500 MB per file, 5-minute timeout per task
 • /lang to switch display language`,
 
-	KeyFallbackGuide: `No Telegram, Douyin, X, Instagram link, or media detected.
+	KeyFallbackGuide: `No Telegram, Douyin, X link, or media detected.
 
 You can send:
 • A Telegram message link (e.g. https://t.me/telegram/1)
-• A Douyin, X (Twitter), or Instagram post link
+• A Douyin or X (Twitter) post link
 • Photos, videos, files, or albums
 
 Send /help for full usage details.`,

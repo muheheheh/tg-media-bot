@@ -3,7 +3,7 @@
 A lightweight, pure-Go Telegram media bot with zero external runtime dependencies (MIT-licensed, `CGO_ENABLED=0` static single binary), focused on two core capabilities:
 
 1. **Telegram Message Relay**: Convert public, topic, or private channel message links—or directly forwarded photos, videos, documents, and albums—into forwardable messages.
-2. **Cookie-Free Multi-Platform Media Extraction**: Extract original photos, videos, carousels, GIFs, Live Photos, and background audio directly from **Douyin**, **X (Twitter)**, and **Instagram** links without logging in or configuring cookies.
+2. **Cookie-Free Multi-Platform Media Extraction**: Extract original photos, videos, GIFs, Live Photos, and background audio directly from **Douyin** and **X (Twitter)** links without logging in or configuring cookies.
 
 ## Features
 
@@ -12,10 +12,9 @@ A lightweight, pure-Go Telegram media bot with zero external runtime dependencie
   - Debounces and groups incoming media albums (`GroupedID`) automatically to preserve original order.
   - In open-access mode (when `allowed_users` is empty), verifies that the requester is a current member of the target private channel via `channels.getParticipant` before relaying `t.me/c/...` links.
   - Truncates captions by Telegram UTF-16 code units (≤ 1024) while preserving emoji and entity boundaries.
-- **Cookie-Free Multi-Platform Extraction (Douyin, X / Twitter, Instagram)**
+- **Cookie-Free Multi-Platform Extraction (Douyin, X / Twitter)**
   - **Douyin**: Pure HTTP dual-channel parser (`api.amemv.com` primary + `iesdouyin.com` `_ROUTER_DATA` fallback)—watermark-free videos, image albums, Live Photos, and background audio.
   - **X (Twitter)**: Pure HTTP JSON dual-channel parser (`api.vxtwitter.com` primary + `api.fxtwitter.com` fallback)—supports `x.com`, `twitter.com`, `mobile.*`, `fxtwitter.com`, and `vxtwitter.com` status links, including photos, videos, GIFs, and quoted-tweet media fallback.
-  - **Instagram**: Zero-cookie dual-channel parser (anonymous `PolarisPostActionLoadPostQueryQuery` GraphQL with short-lived in-memory CSRF session + public `embed/captioned/` HTML fallback)—supports `/p/`, `/reel/`, `/reels/`, `/tv/`, and `instagr.am/p/` links for single photos, videos/Reels, and multi-item carousels.
   - Automatically converts WebP to JPEG (quality 92), sends oversized/long/HEIC/AVIF/≥ 10 MB images as documents, generates compliant video thumbnails (≤ 320 px, ≤ 200 KB), splits visual items and documents into separate albums (≤ 10 items each), and falls back to item-by-item delivery if an album send fails.
   - Built-in in-memory LRU + TTL media cache (`<platform>:<postID>`, 200 entries / 6 hours) and inline audio extraction and source link buttons.
 - **Lightweight, Resilient & Self-Contained**
@@ -87,8 +86,7 @@ internal/
 ├── media/                          # Generic media downloader & image/thumbnail processing
 ├── extractor/                      # Multi-platform extraction interface, Registry & unified models
 │   ├── douyin/                     # Cookie-free Douyin extractor (amemv + iesdouyin fallback)
-│   ├── twitter/                    # Cookie-free X (Twitter) extractor (vxtwitter + fxtwitter fallback)
-│   └── instagram/                  # Cookie-free Instagram extractor (anonymous GraphQL + embed fallback)
+│   └── twitter/                    # Cookie-free X (Twitter) extractor (vxtwitter + fxtwitter fallback)
 └── bot/                            # Telegram adapter (routing, TG relay, extractor handler, admin/lang panels, cache, limits, progress)
 ```
 

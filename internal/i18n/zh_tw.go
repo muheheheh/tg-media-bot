@@ -6,14 +6,13 @@ var messagesZhTW = map[Key]string{
 1. Telegram 訊息連結轉傳
 傳送 Telegram 訊息連結，或直接轉傳圖片、影片、檔案與相簿，即可取得可再次轉傳的訊息。
 
-2. 免登入社群媒體擷取（抖音／X／Instagram）
-貼上抖音、X（Twitter）或 Instagram 貼文連結，即可免登入擷取原圖、影片、輪播相簿、原況照片與背景音樂。
+2. 免登入社群媒體擷取（抖音／X）
+貼上抖音或 X（Twitter）貼文連結，即可免登入擷取原圖、影片、GIF、原況照片與背景音樂。
 
 範例：
 • https://t.me/telegram/1
 • https://www.douyin.com/video/7372484719365098803
 • https://x.com/user/status/1234567890123456789
-• https://www.instagram.com/p/CxYz1234567/
 
 傳送 /help 查看支援格式與限制，或傳送 /lang 切換介面語言。`,
 
@@ -30,8 +29,7 @@ var messagesZhTW = map[Key]string{
 2. 免登入社群媒體擷取
 • 抖音：支援分享文案、v.douyin.com 短連結、douyin.com/video|note|slides、iesdouyin.com/share 與 modal_id 連結（無浮水印影片、圖文相簿、原況照片與「🎵 擷取音訊」）
 • X（Twitter）：支援 x.com／twitter.com／fxtwitter.com／vxtwitter.com 推文連結（圖片、影片、GIF 與引用推文媒體）
-• Instagram：支援 instagram.com/p|reel|reels|tv 與 instagr.am/p 連結（單圖、Reels 影片與多圖輪播）
-• 不支援帳號主頁、合集、直播與限時動態連結
+• 不支援帳號主頁、合集與直播連結
 
 3. 限制與指令
 • 僅限私訊使用
@@ -39,11 +37,11 @@ var messagesZhTW = map[Key]string{
 • 單檔上限 500 MB，單次任務逾時時間為 5 分鐘
 • 傳送 /lang 可切換顯示語言`,
 
-	KeyFallbackGuide: `未偵測到 Telegram、抖音、X、Instagram 連結或媒體內容。
+	KeyFallbackGuide: `未偵測到 Telegram、抖音、X 連結或媒體內容。
 
 你可以傳送：
 • Telegram 訊息連結（例如 https://t.me/telegram/1）
-• 抖音、X（Twitter）或 Instagram 貼文連結
+• 抖音或 X（Twitter）貼文連結
 • 圖片、影片、檔案或相簿
 
 傳送 /help 查看完整使用說明。`,

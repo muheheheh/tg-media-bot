@@ -13,7 +13,6 @@ import (
 	"github.com/muheheheh/tg-media-bot/internal/config"
 	"github.com/muheheheh/tg-media-bot/internal/extractor"
 	"github.com/muheheheh/tg-media-bot/internal/extractor/douyin"
-	"github.com/muheheheh/tg-media-bot/internal/extractor/instagram"
 	"github.com/muheheheh/tg-media-bot/internal/extractor/twitter"
 	"github.com/muheheheh/tg-media-bot/internal/store"
 )
@@ -51,7 +50,6 @@ func main() {
 	registry := extractor.NewRegistry(
 		douyin.NewParser(httpClient),
 		twitter.New(httpClient),
-		instagram.New(httpClient),
 	)
 
 	instance, err := bot.New(cfg, stateStore, registry, httpClient, logger)
