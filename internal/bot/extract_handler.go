@@ -219,9 +219,9 @@ func (b *Bot) processExtractedPost(
 
 	sentCount := len(albumItems)
 	caption := BuildPostCaption(lang, post.Author, post.Desc, post.CanonicalURL, sentCount, total, failedCount)
-	markup := buildPostKeyboard(lang, post.Platform, post.PostID, post.CanonicalURL, post.Audio != nil)
+	markup := buildPostKeyboard(lang, post.Platform, post.PostID, post.Audio != nil)
 
-	if err := b.sendExtractedMediaAndButtons(taskCtx, ectx, chatID, replyToID, lang, albumItems, caption, markup); err != nil {
+	if err := b.sendExtractedMediaAndButtons(taskCtx, ectx, chatID, replyToID, lang, albumItems, caption, post.Audio, markup); err != nil {
 		return err
 	}
 
@@ -374,8 +374,8 @@ func (b *Bot) sendCachedPost(ctx context.Context, ectx *ext.Context, chatID int6
 	if cached.Author != "" || cached.Desc != "" || cached.CanonicalURL != "" {
 		caption = BuildPostCaption(lang, cached.Author, cached.Desc, cached.CanonicalURL, len(items), len(items), 0)
 	}
-	markup := buildPostKeyboard(lang, cached.Platform, cached.PostID, cached.CanonicalURL, cached.Audio != nil)
-	return b.sendExtractedMediaAndButtons(ctx, ectx, chatID, replyToID, lang, items, caption, markup)
+	markup := buildPostKeyboard(lang, cached.Platform, cached.PostID, cached.Audio != nil)
+	return b.sendExtractedMediaAndButtons(ctx, ectx, chatID, replyToID, lang, items, caption, cached.Audio, markup)
 }
 
 func (b *Bot) sendExtractedMediaAndButtons(
@@ -386,6 +386,7 @@ func (b *Bot) sendExtractedMediaAndButtons(
 	lang string,
 	items []AlbumItem,
 	caption string,
+	audio *extractor.AudioInfo,
 	markup tg.ReplyMarkupClass,
 ) error {
 	sender := newTelegramAlbumSender(ectx, chatID, replyToID)
@@ -399,10 +400,10 @@ func (b *Bot) sendExtractedMediaAndButtons(
 	}
 
 	// Telegram SendMultiMedia does not accept inline keyboards directly on albums,
-	// so send a compact action bar below multi-item posts when buttons are present.
+	// so send a compact audio bar below multi-item posts only when audio is available.
 	if markup != nil {
 		_, _ = ectx.SendMessage(chatID, &tg.MessagesSendMessageRequest{
-			Message:     i18n.T(lang, i18n.KeyActionsLabel),
+			Message:     formatAudioBarLabel(lang, audio),
 			NoWebpage:   true,
 			ReplyMarkup: markup,
 		})
@@ -410,26 +411,36 @@ func (b *Bot) sendExtractedMediaAndButtons(
 	return nil
 }
 
-func buildPostKeyboard(lang, platform, postID, canonicalURL string, hasAudio bool) tg.ReplyMarkupClass {
-	var buttons []tg.KeyboardButtonClass
-	if hasAudio && platform != "" && postID != "" {
-		buttons = append(buttons, &tg.KeyboardButtonCallback{
-			Text: i18n.T(lang, i18n.KeyBtnExtractAudio),
-			Data: []byte(buildAudioCallbackData(platform, postID)),
-		})
+func formatAudioBarLabel(lang string, audio *extractor.AudioInfo) string {
+	if audio != nil {
+		title := strings.TrimSpace(audio.Title)
+		author := strings.TrimSpace(audio.Author)
+		switch {
+		case title != "" && author != "" && !strings.Contains(strings.ToLower(title), strings.ToLower(author)):
+			return fmt.Sprintf("🎵 %s - %s", title, author)
+		case title != "":
+			return fmt.Sprintf("🎵 %s", title)
+		case author != "":
+			return fmt.Sprintf("🎵 %s", author)
+		}
 	}
-	if canonicalURL != "" {
-		buttons = append(buttons, &tg.KeyboardButtonURL{
-			Text: i18n.T(lang, i18n.KeyBtnSource),
-			URL:  canonicalURL,
-		})
-	}
-	if len(buttons) == 0 {
+	return i18n.T(lang, i18n.KeyBtnExtractAudio)
+}
+
+func buildPostKeyboard(lang, platform, postID string, hasAudio bool) tg.ReplyMarkupClass {
+	if !hasAudio || platform == "" || postID == "" {
 		return nil
 	}
 	return &tg.ReplyInlineMarkup{
 		Rows: []tg.KeyboardButtonRow{
-			{Buttons: buttons},
+			{
+				Buttons: []tg.KeyboardButtonClass{
+					&tg.KeyboardButtonCallback{
+						Text: i18n.T(lang, i18n.KeyBtnExtractAudio),
+						Data: []byte(buildAudioCallbackData(platform, postID)),
+					},
+				},
+			},
 		},
 	}
 }

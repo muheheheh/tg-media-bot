@@ -55,10 +55,7 @@ Send /help for full usage details.`,
 	KeyCaptionAuthor:  "Author: %s",
 	KeyCaptionSource:  "Source: %s",
 	KeyCaptionPartial: "⚠️ Sent %d/%d (%d failed)",
-	KeyActionsLabel:   "Actions:",
-
 	KeyBtnExtractAudio: "🎵 Extract Audio",
-	KeyBtnSource:       "🔗 Source",
 	KeyAudioExtracting: "Extracting audio...",
 
 	KeyErrUnsupportedLive:       "Live streams are not supported. Please send a specific video or image post link.",

@@ -55,10 +55,7 @@ var messagesZhTW = map[Key]string{
 	KeyCaptionAuthor:  "作者：%s",
 	KeyCaptionSource:  "原始連結：%s",
 	KeyCaptionPartial: "⚠️ 已傳送 %d/%d（失敗 %d）",
-	KeyActionsLabel:   "操作：",
-
 	KeyBtnExtractAudio: "🎵 擷取音訊",
-	KeyBtnSource:       "🔗 原始連結",
 	KeyAudioExtracting: "正在擷取音訊...",
 
 	KeyErrUnsupportedLive:       "不支援直播連結，請傳送單一影片或圖文貼文連結。",

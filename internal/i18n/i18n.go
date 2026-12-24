@@ -28,10 +28,7 @@ const (
 	KeyCaptionAuthor  Key = "caption_author"
 	KeyCaptionSource  Key = "caption_source"
 	KeyCaptionPartial Key = "caption_partial"
-	KeyActionsLabel   Key = "actions_label"
-
 	KeyBtnExtractAudio Key = "btn_extract_audio"
-	KeyBtnSource       Key = "btn_source"
 	KeyAudioExtracting Key = "audio_extracting"
 
 	KeyErrUnsupportedLive       Key = "err_unsupported_live"
@@ -92,9 +89,7 @@ var allKeys = []Key{
 	KeyCaptionAuthor,
 	KeyCaptionSource,
 	KeyCaptionPartial,
-	KeyActionsLabel,
 	KeyBtnExtractAudio,
-	KeyBtnSource,
 	KeyAudioExtracting,
 	KeyErrUnsupportedLive,
 	KeyErrUnsupportedUser,
