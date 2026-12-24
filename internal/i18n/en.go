@@ -52,9 +52,9 @@ Send /help for full usage details.`,
 	KeyProgressDownloading: "⬇️ Downloading media (%d/%d)...",
 	KeyProgressUploading:   "⬆️ Uploading media (%d/%d)...",
 
-	KeyCaptionAuthor:  "Author: %s",
-	KeyCaptionSource:  "Source: %s",
-	KeyCaptionPartial: "⚠️ Sent %d/%d (%d failed)",
+	KeyCaptionAuthor:   "Author: %s",
+	KeyCaptionSource:   "Source: %s",
+	KeyCaptionPartial:  "⚠️ Sent %d/%d (%d failed)",
 	KeyBtnExtractAudio: "🎵 Extract Audio",
 	KeyAudioExtracting: "Extracting audio...",
 

@@ -25,9 +25,9 @@ const (
 	KeyProgressDownloading Key = "progress_downloading"
 	KeyProgressUploading   Key = "progress_uploading"
 
-	KeyCaptionAuthor  Key = "caption_author"
-	KeyCaptionSource  Key = "caption_source"
-	KeyCaptionPartial Key = "caption_partial"
+	KeyCaptionAuthor   Key = "caption_author"
+	KeyCaptionSource   Key = "caption_source"
+	KeyCaptionPartial  Key = "caption_partial"
 	KeyBtnExtractAudio Key = "btn_extract_audio"
 	KeyAudioExtracting Key = "audio_extracting"
 

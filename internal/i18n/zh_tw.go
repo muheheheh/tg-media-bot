@@ -52,9 +52,9 @@ var messagesZhTW = map[Key]string{
 	KeyProgressDownloading: "⬇️ 正在下載媒體（%d/%d）...",
 	KeyProgressUploading:   "⬆️ 正在上傳媒體（%d/%d）...",
 
-	KeyCaptionAuthor:  "作者：%s",
-	KeyCaptionSource:  "原始連結：%s",
-	KeyCaptionPartial: "⚠️ 已傳送 %d/%d（失敗 %d）",
+	KeyCaptionAuthor:   "作者：%s",
+	KeyCaptionSource:   "原始連結：%s",
+	KeyCaptionPartial:  "⚠️ 已傳送 %d/%d（失敗 %d）",
 	KeyBtnExtractAudio: "🎵 擷取音訊",
 	KeyAudioExtracting: "正在擷取音訊...",
 
